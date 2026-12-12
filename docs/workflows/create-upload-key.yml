@@ -1,0 +1,40 @@
+name: Create Play upload key
+
+# يُشغَّل مرة واحدة فقط لإنشاء مفتاح الرفع إلى Google Play.
+# النتيجة تظهر في ملخّص التشغيل (Summary): انسخ القيمتين إلى GitHub ← Settings ← Secrets and variables ← Actions
+# باسمي SIRAJ_KS_B64 وSIRAJ_KS_PASS، ثم احذف هذا التشغيل من تبويب Actions. المستودع يجب أن يكون خاصاً (Private).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: إنشاء المفتاح
+        run: |
+          PASS="$(openssl rand -hex 16)"
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -v -storetype PKCS12 -keystore "$RUNNER_TEMP/upload.keystore" -alias siraj-release \
+            -keyalg RSA -keysize 4096 -validity 10000 -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=Siraj, OU=Siraj, O=Siraj, C=IQ"
+          B64="$(base64 -w0 "$RUNNER_TEMP/upload.keystore")"
+          {
+            echo "## مفتاح الرفع إلى Google Play"
+            echo "**مهم:** انسخ القيمتين الآتيتين إلى Secrets ثم احذف هذا التشغيل. لا تشاركهما مع أحد. احتفظ بنسخة في مكان آمن؛ فقدانهما يتطلب طلب إعادة تعيين مفتاح الرفع من دعم Google."
+            echo
+            echo "### SIRAJ_KS_PASS"
+            echo '```'
+            echo "$PASS"
+            echo '```'
+            echo "### SIRAJ_KS_B64"
+            echo '```'
+            echo "$B64"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
