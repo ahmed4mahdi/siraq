@@ -163,7 +163,6 @@
 
   /* ---------------- التحديث التلقائي: يجلب الحزم الموقّعة من رابط النشر ويثبّتها بعد التحقق من التوقيع ---------------- */
   /* الرابط وسيلة نقل فقط؛ لا يُقبل شيء إلا إن طابق توقيعه مفتاح الناشر المضمّن، فلا يضرّ لو سُرق الرابط أو العبث به */
-  let pending = null;
   const FILE_RE = /^packs\/[A-Za-z0-9._-]{1,80}\.sirajpack$/;
   const upd = () => S.kv.get('upd.status', null);
   Object.assign(T, {
@@ -174,7 +173,7 @@
       if (T._busy) return { ok: false, reason: 'busy' }; T._busy = true;
       const done = async (r) => { T._busy = false; await S.kv.set('upd.status', Object.assign({ at: Date.now() }, r)); return r; };
       try {
-        const last = upd(); if (!o.force && last && last.ok && Date.now() - last.at < 30 * 60 * 1000) { T._busy = false; return Object.assign({ cached: true }, last); }
+        const last = upd(); if (!o.force && last && last.ok && Date.now() - last.at < 10 * 60 * 1000) { T._busy = false; return Object.assign({ cached: true }, last); }
         if (navigator.onLine === false) return await done({ ok: false, reason: 'offline' });
         const r = await fetch(base + 'index.json?t=' + Date.now(), { cache: 'no-store' });
         if (!r.ok) return await done({ ok: false, reason: 'index-' + r.status });
@@ -196,27 +195,32 @@
       } catch (e) { S.log('warn', 'التحديث التلقائي: ' + e.message); return await done({ ok: false, reason: 'error', detail: e.message }); }
     },
     /* عند البدء ثم كل ساعة ما دام التطبيق مفتوحاً */
-    init() { if (!(S.isNative || S.kv.get('dev.autoupd', false))) return; setTimeout(() => T.autoCheck({ silent: false }), 2500); setInterval(() => T.autoCheck({}), 60 * 60 * 1000); }
+    init() {
+      if (!(S.isNative || S.kv.get('dev.autoupd', false))) return;
+      setTimeout(() => T.autoCheck({ silent: false }), 2500); setInterval(() => T.autoCheck({}), 60 * 60 * 1000);
+      /* يفحص أيضاً عند عودة التطبيق من الخلفية وعند عودة الاتصال، فيصل ما ينشره الناشر دون أن يفتح المستخدم أي شاشة */
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) T.autoCheck({}); });
+      document.addEventListener('siraj:net', () => { if (navigator.onLine !== false) T.autoCheck({ force: true }); });
+    }
   });
 
-  /* ---------------- الواجهة: عرض الحالة فقط (لا اختيار ملفات؛ التحديثات من الناشر تلقائية) ---------------- */
-  const fmtCount = (c) => [c.books && S.n(c.books) + ' كتاب', c.authors && S.n(c.authors) + ' مؤلف', c.duas && S.n(c.duas) + ' دعاء/زيارة', c.entries && S.n(c.entries) + ' مدخل'].filter(Boolean).join(' • ') || 'لا شيء';
-  const WHY = { offline: 'لا يوجد اتصال بالإنترنت.', 'no-url': 'رابط التحديثات غير مضبوط في هذه النسخة.', rejected: 'وصل تحديث لم يُقبل لأن توقيعه لا يطابق الناشر.', error: 'تعذّر الاتصال بخادم التحديثات.', 'index-404': 'لم يُعثر على ملف التحديثات: إما أن مستودع siraj-updates غير موجود أو ليس عامّاً (Public)، أو أن الناشر لم ينشر أي تحديث بعد من تطبيق المتحكم.' };
+  /* ---------------- الواجهة: حالة التحديث فقط ----------------
+     لا اختيار ملفات ولا مفاتيح ولا بصمات: المحتوى يصل من الناشر تلقائياً من تطبيق «سِراج — التحكم» بعد التحقق من توقيعه.
+     (تثبيت ملف حزمة يدوياً وقائمة الناشرين وسجل البصمات للناشر فقط ومكانها تطبيق التحكم.) */
+  const fmtCount = (c) => [c.books && S.n(c.books) + ' كتاب', c.authors && S.n(c.authors) + ' مؤلف', c.duas && S.n(c.duas) + ' دعاء/زيارة', c.entries && S.n(c.entries) + ' مدخل'].filter(Boolean).join(' • ') || 'لا شيء بعد';
+  const WHY = { offline: 'لا يوجد اتصال بالإنترنت.', 'no-url': 'لم يُضبط مصدر التحديثات في هذه النسخة.', rejected: 'وصل تحديث لم يُقبل لأن توقيعه لا يطابق الناشر.', error: 'تعذّر الاتصال بخادم التحديثات.' };
   S.router.add('/updates', async () => {
-    const keys = await T.trusted(); const st = state(); const inst = await T.installedCounts(); const u = upd();
+    const inst = await T.installedCounts(); const u = upd(); const st = state(); const last = (st.history || [])[0];
     return {
-      title: 'تحديثات المحتوى', nav: 'more', back: '/about',
+      title: 'تحديثات المحتوى', nav: 'more', back: '/more',
       html: S.h`<div class="stack">
         <div class="card"><div class="card-t">${S.icon('download')} التحديث التلقائي</div>
-          <p class="small muted nm">يصل المحتوى الجديد من الناشر تلقائياً عند فتح التطبيق وأنت متصل بالإنترنت، بعد التحقق من توقيعه. لا حاجة لاختيار ملفات.</p>
+          <p class="small muted nm">يصل المحتوى الجديد تلقائياً عند فتح التطبيق وأنت متصل بالإنترنت، بعد التحقق من أنه من الناشر ولم يُعدَّل. لا حاجة لأي إجراء منك.</p>
           <div class="kv"><span>آخر فحص</span><b>${u ? S.fmt.dt(u.at) : 'لم يُفحص بعد'}</b></div>
-          ${u && !u.ok ? S.ui.notice('warn', 'تعذّر الفحص', WHY[u.reason] || ('رمز: ' + (u.reason || '—'))) : ''}
+          ${last ? S.h`<div class="kv"><span>آخر تحديث وصل</span><b>${S.fmt.dt(last.at)}</b></div>` : ''}
+          <div class="kv"><span>المحتوى الذي وصل</span><b>${fmtCount(inst)}</b></div>
+          ${u && !u.ok && u.reason !== 'offline' ? S.ui.notice('warn', 'تعذّر الفحص', WHY[u.reason] || 'حاول لاحقاً.') : ''}
           <button class="btn block mt" data-act="updNow">${S.icon('refresh')} تحقق الآن</button></div>
-        <div class="card"><div class="card-t">${S.icon('shield')} الناشرون الموثوقون</div>
-          ${keys.length ? keys.map((k) => S.h`<div class="kv"><span>${k.name}</span><b class="op-ltr">${k.id}</b></div>`) : S.ui.notice('warn', 'لا يوجد مفتاح ناشر في هذا الإصدار', 'لن يقبل التطبيق أي تحديث.')}</div>
-        <div class="card"><div class="card-t">${S.icon('database')} ما وصل من الناشر</div><div class="kv"><span>المحتوى المثبَّت من التحديثات</span><b>${fmtCount(inst)}</b></div>
-          ${Object.entries(st.keys || {}).map(([id, k]) => S.h`<div class="kv"><span>آخر حزمة من ${id}</span><b>رقم ${S.n(k.seq)} — ${S.fmt.dt(k.at)}</b></div>`)}</div>
-        ${(st.history || []).length ? S.h`<div class="card"><div class="card-t">${S.icon('list')} السجل</div>${st.history.slice(0, 10).map((h) => S.h`<div class="kv"><span>${h.title || h.packId}</span><b>رقم ${S.n(h.seq)} — ${S.fmt.dt(h.at)}</b></div>`)}</div>` : ''}
       </div>`
     };
   });
@@ -224,51 +228,5 @@
     const r = await T.autoCheck({ force: true, silent: true });
     if (r.ok) S.toast(r.applied ? 'تم تحديث المحتوى' : 'المحتوى محدّث', 'ok'); else S.toast(WHY[r.reason] || 'تعذّر الفحص', 'err');
     S.router.refresh();
-  });
-  S.router.add('/updates/file', async () => {
-    const keys = await T.trusted(); const st = state(); const inst = await T.installedCounts();
-    return {
-      title: 'تثبيت حزمة من ملف (للناشر دون إنترنت)', nav: 'more', back: '/updates',
-      html: S.h`<div class="stack">
-        ${S.ui.tip('info', 'كيف يصل المحتوى؟', 'الكتب والأدعية والمداخل الجديدة لا تُضاف من داخل التطبيق ولا من أي مستخدم. يصدر الناشر ملف تحديث موقّعاً رقمياً (.sirajpack) من تطبيق «سِراج — التحكم»، فتختاره هنا ويتحقق سِراج من التوقيع قبل أن يقبل منه شيئاً.')}
-        <div class="card"><div class="card-t">${S.icon('shield')} الناشرون الموثوقون</div>
-          ${keys.length ? keys.map((k) => S.h`<div class="kv"><span>${k.name}</span><b class="op-ltr">${k.id}</b></div>`) : S.ui.notice('warn', 'لا يوجد مفتاح ناشر في هذا الإصدار', 'لن يقبل التطبيق أي حزمة قبل أن يُضاف مفتاح الناشر العام إلى assets/data/publisher-keys.js ويُعاد البناء.')}
-          <p class="tiny muted nm">هذه بصمات المفاتيح العامة المضمّنة في التطبيق. أي ملف لا يطابق توقيعه أحدها يُرفض.</p></div>
-        <div class="card"><div class="card-t">${S.icon('download')} تثبيت تحديث</div>
-          ${S.f.file('packfile', 'ملف التحديث (.sirajpack)', '')}
-          <button class="btn primary block" data-act="packCheck">${S.icon('check-circle')} فحص الملف</button><div id="pack-res" class="mt"></div></div>
-        <div class="card"><div class="card-t">${S.icon('database')} ما وصل من الناشر</div><div class="kv"><span>المحتوى المثبَّت من التحديثات</span><b>${fmtCount(inst)}</b></div>
-          ${Object.entries(st.keys || {}).map(([id, k]) => S.h`<div class="kv"><span>آخر حزمة من ${id}</span><b>رقم ${S.n(k.seq)} — ${S.fmt.dt(k.at)}</b></div>`)}</div>
-        ${(st.history || []).length ? S.h`<div class="card"><div class="card-t">${S.icon('list')} السجل</div>${st.history.slice(0, 10).map((h) => S.h`<div class="kv"><span>${h.title || h.packId}<span class="tiny muted"> • رقم ${S.n(h.seq)}</span></span><b class="tiny">${S.fmt.dt(h.at)}</b></div>`)}</div>` : ''}
-      </div>`
-    };
-  });
-  /* مسار غير مرتبط في الواجهة: تثبيت ملف حزمة يدوياً (الناشر بلا إنترنت) — التحقق من التوقيع نفسه */
-  const box = () => S.$('#pack-res');
-  S.act('packCheck', async () => {
-    const f = S.$('[name=packfile]').files[0]; const out = box(); pending = null;
-    if (!f) return S.toast('اختر ملف التحديث أولاً', 'err');
-    out.innerHTML = '';
-    let text; try { text = await S.readFile(f, 'text'); } catch (e) { return S.toast('تعذّرت قراءة الملف', 'err'); }
-    const v = await T.verify(text);
-    if (!v.ok) { S.mount(out, S.ui.notice('err', 'لم يُقبل الملف', v.reason)); return; }
-    pending = v; const pl = v.payload;
-    S.mount(out, S.h`${S.ui.notice('ok', 'التوقيع صحيح', S.h`<span>موقّع بمفتاح <b>${v.key.name}</b> <span class="op-ltr">(${v.key.id})</span>.</span>`)}
-      <div class="card flat"><div class="kv"><span>العنوان</span><b>${pl.title || '—'}</b></div><div class="kv"><span>رقم الحزمة</span><b>${S.n(pl.seq)}</b></div><div class="kv"><span>تاريخ الإصدار</span><b>${S.fmt.dt(Date.parse(pl.created))}</b></div>
-        <div class="kv"><span>المحتوى</span><b>${fmtCount(v.counts)}${v.counts.withdraw ? ' • سحب ' + S.n(v.counts.withdraw) : ''}</b></div><div class="kv"><span>البصمة</span><b class="op-ltr">${v.fingerprint}</b></div>
-        ${pl.notes ? S.h`<p class="small nm">${pl.notes}</p>` : ''}</div>
-      ${v.same ? S.ui.notice('info', 'مثبّتة من قبل', 'هذه الحزمة نفسها مثبّتة بالفعل؛ إعادة التثبيت آمنة وتعيد المحتوى إلى حالتها.') : ''}
-      <button class="btn gold block mt" data-act="packApply">${S.icon('download')} تثبيت التحديث</button>`);
-  });
-  S.act('packApply', async () => {
-    if (!pending) return S.toast('افحص ملفاً أولاً', 'err');
-    if (!(await S.confirm('سيُثبَّت هذا التحديث. لا يمسّ مفضلتك ولا ملاحظاتك. متابعة؟', { yes: 'تثبيت' }))) return;
-    const v = pending; pending = null; const out = box();
-    try {
-      const r = await T.apply(v);
-      S.mount(out, S.h`${S.ui.notice(r.rejected.length ? 'warn' : 'ok', 'تم التثبيت', S.h`<span>أُضيف/حُدّث: ${fmtCount(r.written)}${r.removed ? ' • حُذف ' + S.n(r.removed) : ''}${r.notices ? ' • إعلانات ' + S.n(r.notices) : ''}.</span>`)}
-        ${r.rejected.length ? S.ui.notice('warn', 'عناصر لم تُقبل (' + S.n(r.rejected.length) + ')', S.h`<ul class="list-b small">${r.rejected.slice(0, 10).map((x) => S.h`<li>${x}</li>`)}</ul>`) : ''}`);
-      S.toast('تم تثبيت التحديث', 'ok');
-    } catch (e) { S.mount(out, S.ui.notice('err', 'فشل التثبيت', e.message)); }
   });
 })();
