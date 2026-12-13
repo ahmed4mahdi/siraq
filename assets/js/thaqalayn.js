@@ -27,9 +27,12 @@
       try { const r = await fetch(FILE, { cache: 'no-store' }); if (!r.ok) return { n: 0, reason: 'absent' }; j = await r.json(); } catch (e) { return { n: 0, reason: 'absent' }; }
       if (!j || j.version !== 1 || !Array.isArray(j.items)) { S.log('warn', 'thaqalayn.json: بنية غير متوقعة'); return { n: 0, reason: 'invalid' }; }
       const st = S.kv.get('thaqalaynImport');
-      if (!force && st && st.stamp === j.stamp) return { n: st.n, nd: st.nd, cached: true };
+      if (!force && st && st.stamp === j.stamp && st.v === 2) return { n: st.n, nd: st.nd, cached: true };
       const at = (j.source && j.source.fetchedAt) || new Date().toISOString(); const base = Date.parse(at) || Date.now();
-      const items = j.items.filter(okItem); const duas = (Array.isArray(j.duas) ? j.duas : []).filter(okItem);
+      /* حارس: لا يدخل «الأدعية» إلا نص الصحيفة السجادية؛ أي بند آخر في j.duas (من ملف بُني بنسخة أقدم) يُعامَل روايةً */
+      const isSahifa = (it) => /صحيفة|sahifa/i.test(str(it.book) + ' ' + str(it.bookId));
+      const all = j.items.concat(Array.isArray(j.duas) ? j.duas : []).filter(okItem);
+      const items = all.filter((it) => !isSahifa(it)); const duas = all.filter(isSahifa);
       const have = new Map((await S.db.all('entries')).filter((e) => /^nth_/.test(e.id)).map((e) => [e.id, e]));
       const haveD = new Map((await S.db.all('duas')).filter((d) => /^nth_/.test(d.id)).map((d) => [d.id, d]));
       const ents = [], keep = new Set();
@@ -51,10 +54,10 @@
         });
       });
       for (const [id, e] of have) if (!keep.has(id) && e.status === 'imported') await S.db.del('entries', id);
-      for (const [id, d] of haveD) if (!keepD.has(id) && d.bundled) await S.db.del('duas', id);
+      for (const [id, d] of haveD) if ((!keepD.has(id) && d.bundled) || (d.bundled && !/صحيفة/.test(str(d.commonSource)))) await S.db.del('duas', id);
       if (ents.length) await S.db.putMany('entries', ents);
       if (ds.length) await S.db.putMany('duas', ds);
-      const n = items.length, nd = duas.length; await S.kv.set('thaqalaynImport', { stamp: j.stamp, n, nd, at: Date.now() });
+      const n = items.length, nd = duas.length; await S.kv.set('thaqalaynImport', { stamp: j.stamp, v: 2, n, nd, at: Date.now() });
       await S.audit('thaqalayn.import', String(j.stamp), n + ' narrations, ' + nd + ' duas');
       T.last = { n, nd, skipped: j.items.length - items.length };
       return { n, nd, written: ents.length + ds.length };
