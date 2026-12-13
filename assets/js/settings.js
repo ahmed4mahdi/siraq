@@ -42,17 +42,23 @@
           ${sw('notifyOcc', 'تنبيه المناسبات', 'قبلها بيوم وفي يومها')}${sw('vibrate', 'الاهتزاز')}${sw('sound', 'الأصوات')}
           <a class="btn block mt" href="#/prayer/settings">إعدادات الصلاة والأذان</a></div>
         <div class="card"><div class="card-t">${S.icon('database')} بياناتك</div>
-          <p class="small muted nm">كل بياناتك (المفضلة، الملاحظات، التقدم، المسبحة، القضاء) تُحفظ على هذا الجهاز فقط. النسخة الاحتياطية تضم بياناتك الشخصية فقط، أما المحتوى (كتب/أدعية/مداخل) فيصل عبر «تحديثات المحتوى» الموقّعة.</p>
-          <div class="kv"><span>التخزين الدائم</span><b>${info.mem ? 'غير متاح (ذاكرة مؤقتة)' : info.persisted ? 'مُثبَّت' : 'قابل للإزالة عند امتلاء الجهاز'}</b></div>
-          ${info.usage != null ? S.h`<div class="kv"><span>المستخدم</span><b class="op-ltr">${S.fmt.bytes(info.usage)} / ${S.fmt.bytes(info.quota)}</b></div>` : ''}
-          <div class="grid2 mt"><button class="btn" data-act="backupExport" data-files="0">${S.icon('download')} نسخة احتياطية (بدون ملفات)</button><button class="btn" data-act="backupExport" data-files="1">${S.icon('download')} نسخة كاملة بالملفات</button></div>
+          <p class="small muted nm">كل بياناتك (المفضلة، الملاحظات، التقدم، المسبحة، القضاء) تُحفظ على جهازك فقط ولا تُرفع إلى أي خادم. التطبيق يدير المساحة تلقائياً: لا تقلق بشأن حجمها.</p>
+          <div class="kv"><span>حفظ البيانات</span><b class="${info.persisted || info.native ? 'ok' : ''}">${info.mem ? 'مؤقت (التخزين غير متاح)' : info.persisted || info.native ? 'محمي من الحذف التلقائي' : 'قابل للإزالة عند امتلاء الجهاز'}</b></div>
+          ${!info.persisted && !info.native && !info.mem ? S.h`<button class="btn block mt-s" data-act="dataPersist">${S.icon('shield')} تفعيل الحماية من الحذف التلقائي</button>` : ''}
+          ${info.usage != null ? S.h`<div class="kv"><span>المساحة المستخدمة</span><b class="op-ltr">${S.fmt.bytes(info.usage)}</b></div>` : ''}
+          <div class="kv"><span>تلاوات منزَّلة</span><b>${S.fmt.bytes(info.audio || 0)}</b></div>
+          ${info.audio ? S.h`<button class="btn block mt-s" data-act="dataClearAudio">${S.icon('trash')} تفريغ التلاوات المنزَّلة وتوفير المساحة</button>` : ''}
+          <p class="tiny muted nm mt-s">تُحذف أقدم التلاوات المنزَّلة تلقائياً إذا تجاوزت 300 ميغابايت، ولا يُمسّ شيء من بياناتك الشخصية.</p>
+          <div class="grid2 mt"><button class="btn" data-act="backupExport" data-files="0">${S.icon('download')} نسخة احتياطية</button><button class="btn" data-act="backupExport" data-files="1">${S.icon('download')} نسخة مع الملفات</button></div>
           ${S.f.file('bkfile', 'استعادة من نسخة احتياطية', 'application/json,.json')}
           <button class="btn block" data-act="backupImport">${S.icon('upload')} استعادة</button>
         </div>
-        <div class="list">${S.ui.li({ icon: 'download', t: 'تحديثات المحتوى', href: '#/updates' })}${S.ui.li({ icon: 'info', t: 'عن سِراج والمصادر والتراخيص', href: '#/about' })}</div>
+        <div class="list">${S.ui.li({ icon: 'download', t: 'تحديثات المحتوى', href: '#/updates' })}${S.ui.li({ icon: 'shield', t: 'سياسة الخصوصية', href: '#/privacy' })}${S.ui.li({ icon: 'info', t: 'عن سِراج والمصادر والتراخيص', href: '#/about' })}</div>
       </div>`
     };
   });
+  S.act('dataPersist', async () => { const ok = await S.db.persist(); S.toast(ok ? 'فُعّلت الحماية: لن تُحذف بياناتك تلقائياً' : 'لم يمنح النظام الحماية الآن؛ جرّب بعد استخدام التطبيق قليلاً أو أضفه إلى الشاشة الرئيسية', ok ? 'ok' : 'err'); S.router.refresh(); });
+  S.act('dataClearAudio', async () => { if (!(await S.confirm('حذف التلاوات المنزَّلة من الجهاز؟ يمكنك تنزيلها لاحقاً.', { danger: true, yes: 'حذف' }))) return; await S.db.clear('audio'); S.toast('تم تفريغ التلاوات وتوفير المساحة', 'ok'); S.router.refresh(); });
   S.act('backupExport', async (el) => {
     const blob = await S.backup.export({ includeFiles: el.dataset.files === '1' });
     S.download(blob, 'siraj-backup-' + S.today() + '.json'); S.toast('تم إنشاء النسخة (' + S.fmt.bytes(blob.size) + ')', 'ok');
@@ -64,6 +70,13 @@
     if (S.library) await S.library.init(); S.toast('تمت استعادة ' + S.n(n) + ' سجلاً', 'ok'); S.router.refresh();
   });
   /* ---------- حالة الاتصال والتخزين ---------- */
+  S.router.add('/privacy', () => ({
+    title: 'سياسة الخصوصية', nav: 'more', back: '/settings',
+    html: S.h`<div class="stack"><div class="card">
+      <p class="nm"><b>باختصار:</b> سِراج لا يطلب حساباً ولا يجمع بياناتك ولا يرسلها إلى أي خادم تابع لنا. ما تفعله في التطبيق (المفضلة، الملاحظات، التقدم، المسبحة، الاسم) يُحفظ على جهازك فقط.</p>
+      <ul class="small"><li><b>الموقع:</b> إن سمحتَ به يُستعمل داخل جهازك لحساب مواقيت الصلاة والقبلة ولا يُرسل لأحد.</li><li><b>الإشعارات:</b> محلية على جهازك (الأذان والتذكيرات).</li><li><b>الإنترنت:</b> يُستعمل لتنزيل التلاوات والترجمات من خوادم شبكة cdn.islamic.network وAlQuran.cloud، ولجلب تحديثات المحتوى الموقّعة من الناشر؛ هذه الخوادم ترى عنوان IP كأي موقع تزوره.</li><li><b>لا إعلانات ولا تتبّع ولا مشاركة بيانات مع أطراف خارجية.</b></li><li><b>الحذف:</b> بإلغاء تثبيت التطبيق أو بمسح بياناته من إعدادات الهاتف تُحذف كل بياناتك.</li></ul>
+      <p class="tiny muted nm">النص الكامل: docs/privacy-policy.html في المستودع.</p></div></div>`
+  }));
   S.router.add('/about', () => ({
     title: 'عن سِراج', nav: 'more', back: '/more',
     html: S.h`<div class="stack">
