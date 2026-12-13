@@ -218,6 +218,7 @@
     const n = +p.n; if (!(n >= 1 && n <= 114)) return { title: 'سورة', back: '/quran', html: S.ui.empty('alert', 'رقم سورة غير صحيح') };
     const su = Q.surah(n);
     if (!Q.hasText()) return { title: 'سورة ' + su.name, nav: 'quran', back: '/quran', html: noText() };
+    if (q.view !== 'list' && Q.mushaf && Q.mushaf.available()) { const a0 = +(q.a || 1); return Q.mushaf.view(Q.mushaf.pageOf(n, a0) || 1, { s: n, a: q.a ? a0 : 0 }); }
     const marks = await marksSet(); const startA = +(q.a || 0); Q.currentCtx = { type: 'surah', s: n };
     const nav = S.h`<div class="grid2 mt">${n < 114 ? S.h`<a class="btn" href="#/quran/surah/${n + 1}">سورة ${Q.surahName(n + 1)} ${S.icon('chevron-left')}</a>` : S.raw('<span></span>')}${n > 1 ? S.h`<a class="btn" href="#/quran/surah/${n - 1}">${S.icon('chevron-right')} سورة ${Q.surahName(n - 1)}</a>` : S.raw('<span></span>')}</div>`;
     return {
@@ -234,6 +235,7 @@
   addQ('/quran/juz/:n', async (p) => {
     const n = +p.n; const J = D().juzStarts; if (!(n >= 1 && n <= 30)) return { title: 'جزء', back: '/quran', html: S.ui.empty('alert', 'رقم جزء غير صحيح') };
     if (!Q.hasText()) return { title: 'الجزء ' + S.n(n), nav: 'quran', back: '/quran', html: noText() };
+    if (Q.mushaf && Q.mushaf.available()) return Q.mushaf.view(Q.mushaf.pageOf(J[n - 1][0], J[n - 1][1]) || 1);
     const st = Q.gid(J[n - 1][0], J[n - 1][1]); const en = n < 30 ? Q.gid(J[n][0], J[n][1]) - 1 : D().totalAyahs;
     const a = Q.ref(st), b = Q.ref(en); const segs = [];
     for (let s = a.s; s <= b.s; s++) segs.push({ s, from: s === a.s ? a.a : 1, to: s === b.s ? b.a : Q.surah(s).ayahs });
@@ -246,6 +248,7 @@
   });
   addQ('/quran/page/:n', async (p) => {
     const n = +p.n; if (!Q.hasText()) return { title: 'صفحة', nav: 'quran', back: '/quran', html: noText() };
+    if (Q.mushaf && Q.mushaf.available() && n >= 1 && n <= 604) return Q.mushaf.view(n);
     if (!Q.pages) return { title: 'صفحة', back: '/quran', html: S.ui.empty('info', 'بيانات الصفحات غير متوفرة', 'أعد تحميل المصحف من صفحة التنزيلات.') };
     if (!(n >= 1 && n <= 604)) return { title: 'صفحة', back: '/quran', html: S.ui.empty('alert', 'رقم صفحة غير صحيح (1 - 604)') };
     const segs = []; Q.pages.forEach((arr, si) => { let from = 0, to = 0; arr.forEach((pg, ai) => { if (pg === n) { if (!from) from = ai + 1; to = ai + 1; } }); if (from) segs.push({ s: si + 1, from, to }); });
