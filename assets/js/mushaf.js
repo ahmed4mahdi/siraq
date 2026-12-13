@@ -2,14 +2,14 @@
    سِراج — mushaf.js : المصحف الشريف بصفحاته (604 صفحة)
    • صفحة المصحف كاملة على الشاشة (يُضبط حجم الخط ليتّسع نص الصفحة)، وتنقّل حرّ: سحب يميناً/يساراً، أزرار، شريط الصفحات، وقائمة انتقال
      (صفحة • سورة • جزء • آية).
-   • تكبير وتصغير بالقرصة أو بالأزرار؛ عند التكبير تُمرَّر الصفحة عمودياً.
-   • لا نص قرآني هنا: النص ورقم صفحة كل آية يأتيان من النسخة المحمّلة والمتحقَّق منها في quran.js (Tanzil عبر AlQuran.cloud)،
+   • تكبير وتصغير بالقرصة أو بالأزرار؛ عند التكبير تُمرَّر الصفحة عمودياً.
+   • لا نص قرآني هنا: النص ورقم صفحة كل آية يأتيان من النسخة المحمّلة والمتحقَّق منها في quran.js (Tanzil عبر AlQuran.cloud)،
      وتخطيط الصفحات هو تقسيم المصحف المدني المعتمد (رقم الصفحة المرافق لكل آية).
    ===================================================================== */
 (function () {
   'use strict';
   const S = window.SIRAJ; const Q = S.quran; const esc = S.esc; const D = () => S.data.quran;
-  const BASM = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
+  const BASM = '\u0628\u0650\u0633\u0652\u0645\u0650 \u0671\u0644\u0644\u064e\u0651\u0647\u0650 \u0671\u0644\u0631\u064e\u0651\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0671\u0644\u0631\u064e\u0651\u062d\u0650\u064a\u0645\u0650'; /* البسملة بترميز يونيكود صريح حتى لا يتغيّر النص عند النسخ */
   const MIN_Z = 0.8, MAX_Z = 2.4;
   let PI = null; /* PI[p] = [{s, from, to}] */
   let cur = 1, active = false, lastRead = null, lastEnd = null, saveT = null, ctl = null;
@@ -62,7 +62,7 @@
     const root = document.documentElement; const prev = root.style.getPropertyValue('--q-scale'); root.style.setProperty('--q-scale', '1');
     const H = body.clientHeight - 2; let lo = 12, hi = 40;
     for (let i = 0; i < 9; i++) { const m = (lo + hi) / 2; text.style.setProperty('--mp-fit', m + 'px'); if (text.offsetHeight <= H) lo = m; else hi = m; }
-    const few = (PI && PI[cur] ? PI[cur].reduce((n, g) => n + (g.to - g.from + 1), 0) : 99) < 12; /* صفحات قليلة الآيات (الأولى والثانية…) لا تُكبَّر أكثر من اللازم */
+    const few = (PI && PI[cur] ? PI[cur].reduce((n, g) => n + (g.to - g.from + 1), 0) : 99) < 12; /* صفحات قليلة الآيات (الأولى والثانية…) لا تُكبَّر أكثر من اللازم */
     text.style.setProperty('--mp-fit', Math.min(lo, few ? 30 : 36) + 'px'); root.style.setProperty('--q-scale', prev || String(S.settings.quranScale || 1));
     body.scrollTop = 0;
   }
