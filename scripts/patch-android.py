@@ -26,7 +26,7 @@ BG = os.environ.get("SIRAJ_ICON_BG", "#103B2F")  # خلفية الأيقونة �
 _sb = os.environ.get("SIRAJ_SPLASH_BG", "#082820").lstrip("#")
 SPLASH_BG = tuple(int(_sb[i:i + 2], 16) for i in (0, 2, 4))  # الافتراضي #082820
 _DEF_PERMS = ("android.permission.ACCESS_COARSE_LOCATION,android.permission.ACCESS_FINE_LOCATION,android.permission.VIBRATE,"
-              "android.permission.POST_NOTIFICATIONS,android.permission.SCHEDULE_EXACT_ALARM,android.permission.USE_EXACT_ALARM,"
+              "android.permission.POST_NOTIFICATIONS,android.permission.SCHEDULE_EXACT_ALARM,"
               "android.permission.RECEIVE_BOOT_COMPLETED,android.permission.WAKE_LOCK,"
               "android.permission.FOREGROUND_SERVICE,android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK")
 PERMS = [p for p in os.environ.get("SIRAJ_PERMS", _DEF_PERMS).split(",") if p.strip()]
@@ -58,6 +58,42 @@ def patch_manifest():
         open(MANIFEST, "w", encoding="utf-8").write(s)
         print("manifest: أُضيف <queries> لمحركات النطق")
     print("manifest: الصلاحيات =", re.findall(r'uses-permission android:name="([^"]+)"', s))
+
+
+def release_config():
+    """متطلبات Google Play: targetSdk 36، رقم/اسم إصدار من البناء، ومنع النسخ الاحتياطي التلقائي لبيانات المستخدم إلى سحابة Google.
+    متغيرات: SIRAJ_VERSION_CODE (عدد صحيح يزيد مع كل رفع) وSIRAJ_VERSION_NAME. أي عدم تطابق يُسجَّل تحذيراً والـ workflow يتحقق منه."""
+    var = os.path.join(AND, "variables.gradle")
+    if os.path.exists(var):
+        t = open(var, encoding="utf-8").read()
+        for key in ("targetSdkVersion", "compileSdkVersion"):
+            m = re.search(r"(%s\s*=\s*)(\d+)" % key, t)
+            if m and int(m.group(2)) < 36:
+                t = t.replace(m.group(0), m.group(1) + "36")
+                print("variables.gradle: %s → 36" % key)
+        open(var, "w", encoding="utf-8").write(t)
+    else:
+        warn("variables.gradle غير موجود — تأكد أن targetSdk = 36")
+    code, name = os.environ.get("SIRAJ_VERSION_CODE"), os.environ.get("SIRAJ_VERSION_NAME")
+    g = os.path.join(AND, "app", "build.gradle")
+    if (code or name) and os.path.exists(g):
+        t = open(g, encoding="utf-8").read()
+        if code:
+            t, n = re.subn(r"versionCode\s*=?\s*\d+", "versionCode " + code, t, count=1)
+            if not n:
+                warn("لم يُعثر على versionCode في app/build.gradle")
+        if name:
+            t, n = re.subn(r'versionName\s*=?\s*"[^"]*"', 'versionName "%s"' % name, t, count=1)
+            if not n:
+                warn("لم يُعثر على versionName في app/build.gradle")
+        open(g, "w", encoding="utf-8").write(t)
+        print("الإصدار:", name, "(versionCode %s)" % code)
+    if os.path.exists(MANIFEST):
+        s = open(MANIFEST, encoding="utf-8").read()
+        if 'android:allowBackup="true"' in s:
+            s = s.replace('android:allowBackup="true"', 'android:allowBackup="false"')
+            open(MANIFEST, "w", encoding="utf-8").write(s)
+            print("allowBackup=false")
 
 
 def icons():
@@ -233,7 +269,7 @@ if __name__ == "__main__":
     if not os.path.isdir(AND):
         print("لا يوجد مجلد android — شغّل npx cap add android أولاً")
         sys.exit(1)
-    for fn in (patch_manifest, icons, status_icon, adhan_sound, adhan_alarm, splash):
+    for fn in (patch_manifest, release_config, icons, status_icon, adhan_sound, adhan_alarm, splash):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
