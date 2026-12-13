@@ -8,7 +8,7 @@
    - يُعاد توليد قائمة PRECACHE والنسخة بواسطة: python3 tools/build_sw.py
    ===================================================================== */
 /*__BEGIN_GENERATED__*/
-const VERSION = '5dcfc35ae8';
+const VERSION = 'af825d8e5d';
 const PRECACHE = [
   './',
   './android-resources/adhan.mp3',
@@ -51,6 +51,7 @@ const PRECACHE = [
   './assets/js/encyclopedia.js',
   './assets/js/home.js',
   './assets/js/library.js',
+  './assets/js/mushaf.js',
   './assets/js/native-notify.js',
   './assets/js/navigation.js',
   './assets/js/packcrypto.js',
