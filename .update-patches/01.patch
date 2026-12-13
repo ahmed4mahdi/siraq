@@ -1,0 +1,160 @@
+diff --git a/.gitignore b/.gitignore
+index fa82039..c402685 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11 +11,8 @@ tests/__pycache__/
+ tests/shots/
++
++# مفاتيح التوقيع والأسرار: لا تُرفع أبداً
++*.jks
++*.keystore
++!android-signing/siraj-personal.keystore
++*.sirajkey
++local.properties
+diff --git a/README.md b/README.md
+index 1bc77c6..eda3237 100644
+--- a/README.md
++++ b/README.md
+@@ -17,2 +17,7 @@
+ 
++## 0-ب) النشر على Google Play
++الدليل الكامل بخطوات الهاتف في [`docs/PLAY_RELEASE.md`](docs/PLAY_RELEASE.md): مفتاح الرفع (`Create Play upload key`) ← بناء `SIRAJ.aab` (`Build Play Release (AAB)`) ← رفعه. البناء يستهدف Android 16 (API 36) كما يشترط Play، ويضمّن المصحف إلزامياً، وسياسة الخصوصية في `docs/privacy-policy.html`.
++
++**المصحف:** 604 صفحة بتقسيم المصحف المدني، تقليب بالسحب أو الأزرار أو الشريط، قائمة انتقال (صفحة/سورة/جزء/آية)، تكبير بالقرصة أو الأزرار، ويتابع التلاوة تلقائياً بين الصفحات. عرض «آية بآية» (مع الترجمة) متاح من داخله.
++
+ ## 1) التشغيل من الهاتف فقط (بديل: PWA)
+@@ -46,3 +51,3 @@
+ 2. يُصدر ملف `.sirajpack` موقّعاً بـ ECDSA P-256.
+-3. المستخدم: **المزيد ← تحديثات المحتوى** ← اختيار الملف ← معاينة وتحقق من التوقيع ← تثبيت.
++3. المستخدم: لا يفعل شيئاً — التطبيق يفحص الرابط المضمَّن تلقائياً عند الفتح وعند العودة من الخلفية، ويتحقق من التوقيع، ويثبّت التحديث بصمت. (لا توجد واجهة اختيار ملفات في سِراج؛ حالة التحديث في **الإعدادات ← تحديثات المحتوى**.)
+ 4. سِراج يقبل فقط ما وقّعه مفتاح مضمَّن فيه (`assets/data/publisher-keys.js`)، ويفرض القواعد نفسها حتى على الحزمة الموقّعة: لا كتاب بلا مصدر، لا نص دعاء بلا كتاب وموضع، لا مدخل بلا مصدر.
+diff --git a/assets/js/app.js b/assets/js/app.js
+index f706f45..819f871 100644
+--- a/assets/js/app.js
++++ b/assets/js/app.js
+@@ -41,2 +41,3 @@
+     await dropTestDua();
++    await dropMisfiledDuas();
+   }
+@@ -47,2 +48,12 @@
+   }
++  /* نسخ سابقة استوردت أحاديث (كامل الزيارات وغيره) داخل «الأدعية» بالخطأ؛ تُحذف مرة واحدة، وتعود في «الروايات» عند إعادة الاستيراد */
++  async function dropMisfiledDuas() {
++    if (S.kv.get('mig.misfiledDuas')) return;
++    try {
++      const bad = (await S.db.all('duas')).filter((d) => /^nth_/.test(d.id) && d.bundled && !/صحيفة/.test(String(d.commonSource || '')));
++      for (const d of bad) await S.db.del('duas', d.id);
++      if (bad.length && S.kv.get('thaqalaynImport') !== undefined) await S.kv.del('thaqalaynImport');
++      await S.kv.set('mig.misfiledDuas', { at: Date.now(), n: bad.length });
++    } catch (e) { S.log('warn', 'dropMisfiledDuas: ' + e.message); }
++  }
+   /* نسخ أقدم من سِراج كانت تحوي حسابات إدارة تجريبية وجلسة دخول وإعدادات مالك: تُمحى نهائياً عند أول تشغيل بعد التحويل إلى «مستخدم فقط». */
+@@ -111,3 +122,3 @@
+       if (S.thaqalayn && S.thaqalayn.init) S.thaqalayn.init();
+-      S.db.persist();
++      S.db.persist(); setTimeout(() => { if (S.trimAudio) S.trimAudio(); }, 8000);
+       await S.router.start();
+diff --git a/assets/js/home.js b/assets/js/home.js
+index 6687b2c..879f046 100644
+--- a/assets/js/home.js
++++ b/assets/js/home.js
+@@ -152,4 +152,4 @@
+     ['الموسوعات', [['star', 'العقائد', 'أصول الدين والإمامة', '/aqeedah'], ['users', 'الأئمة الاثنا عشر (ع)', 'سِيَر وجدول زمني', '/imams'], ['network', 'موسوعة الأبحاث العلمية', '20 وحدة بحثية', '/research'], ['sparkle', 'مساعد سِراج العلمي', 'يجيب من المكتبة مع الإحالة', '/assistant']]],
+-    ['المكتبة والتحديثات', [['library', 'المكتبة', 'أقسام موضوعية', '/library'], ['download', 'تحديثات المحتوى', 'تصل تلقائياً من الناشر', '/updates']]],
+-    ['التطبيق', [['settings', 'الإعدادات', 'المظهر والخط والنسخ الاحتياطي', '/settings'], ['info', 'عن سِراج والمصادر والتراخيص', '', '/about']]]
++    ['المكتبة والتحديثات', [['library', 'المكتبة', 'أقسام موضوعية', '/library'], ['download', 'تحديثات المحتوى', 'تصل تلقائياً', '/updates']]],
++    ['التطبيق', [['settings', 'الإعدادات وبياناتك', 'المظهر والخط والنسخ الاحتياطي', '/settings'], ['shield', 'الخصوصية', 'بياناتك على جهازك فقط', '/privacy'], ['info', 'عن سِراج', 'المصادر والتراخيص', '/about']]]
+   ];
+@@ -157,3 +157,3 @@
+     title: 'المزيد', nav: 'more', back: false,
+-    html: S.h`<div class="stack">${GROUPS.map(([t, items], i) => S.h`<div ${S.raw(i === 2 ? 'id="enc"' : '')}>${S.ui.sectionTitle(t)}<div class="list">${items.map(([ic, n, s, h]) => S.ui.li({ icon: ic, t: n, s, href: '#' + h }))}</div></div>`)}</div>`
++    html: S.h`<div class="stack">${GROUPS.map(([t, items], i) => S.h`<div ${S.raw(i === 2 ? 'id="enc"' : '')}>${S.ui.sectionTitle(t)}<div class="hub">${items.map(([ic, n, s, h]) => S.h`<a class="hub-t" href="#${h}"><span class="hub-i">${S.icon(ic)}</span><b>${n}</b>${s ? S.h`<small>${s}</small>` : ''}</a>`)}</div></div>`)}</div>`
+   }));
+diff --git a/assets/js/quran.js b/assets/js/quran.js
+index fdb9480..419704e 100644
+--- a/assets/js/quran.js
++++ b/assets/js/quran.js
+@@ -220,2 +220,3 @@
+     if (!Q.hasText()) return { title: 'سورة ' + su.name, nav: 'quran', back: '/quran', html: noText() };
++    if (q.view !== 'list' && Q.mushaf && Q.mushaf.available()) { const a0 = +(q.a || 1); return Q.mushaf.view(Q.mushaf.pageOf(n, a0) || 1, { s: n, a: q.a ? a0 : 0 }); }
+     const marks = await marksSet(); const startA = +(q.a || 0); Q.currentCtx = { type: 'surah', s: n };
+@@ -236,2 +237,3 @@
+     if (!Q.hasText()) return { title: 'الجزء ' + S.n(n), nav: 'quran', back: '/quran', html: noText() };
++    if (Q.mushaf && Q.mushaf.available()) return Q.mushaf.view(Q.mushaf.pageOf(J[n - 1][0], J[n - 1][1]) || 1);
+     const st = Q.gid(J[n - 1][0], J[n - 1][1]); const en = n < 30 ? Q.gid(J[n][0], J[n][1]) - 1 : D().totalAyahs;
+@@ -248,2 +250,3 @@
+     const n = +p.n; if (!Q.hasText()) return { title: 'صفحة', nav: 'quran', back: '/quran', html: noText() };
++    if (Q.mushaf && Q.mushaf.available() && n >= 1 && n <= 604) return Q.mushaf.view(n);
+     if (!Q.pages) return { title: 'صفحة', back: '/quran', html: S.ui.empty('info', 'بيانات الصفحات غير متوفرة', 'أعد تحميل المصحف من صفحة التنزيلات.') };
+diff --git a/assets/js/storage.js b/assets/js/storage.js
+index ab72a6a..018e691 100644
+--- a/assets/js/storage.js
++++ b/assets/js/storage.js
+@@ -200,3 +200,11 @@
+     const est = await DB.estimate();
+-    return { idb: DB.ok, mem: DB.mem, persisted: DB.persisted, usage: est && est.usage, quota: est && est.quota, error: DB.error };
++    let audio = 0; try { audio = (await S.db.all('audio')).reduce((n, r) => n + (r.size || 0), 0); } catch (e) { /* */ }
++    return { idb: DB.ok, mem: DB.mem, persisted: DB.persisted, native: !!S.isNative, audio, usage: est && est.usage, quota: est && est.quota, error: DB.error };
++  };
++  /* يُبقي التلاوات المنزَّلة تحت 300 م.ب بحذف الأقدم أولاً، فلا يحتاج المستخدم إلى إدارة المساحة */
++  S.trimAudio = async function (cap) {
++    cap = cap || 300 * 1048576; try {
++      const rows = (await S.db.all('audio')).sort((a, b) => (a.ts || 0) - (b.ts || 0)); let tot = rows.reduce((n, r) => n + (r.size || 0), 0);
++      for (const r of rows) { if (tot <= cap * 0.85) break; await S.db.del('audio', r.id); tot -= r.size || 0; }
++    } catch (e) { /* */ }
+   };
+diff --git a/assets/js/thaqalayn.js b/assets/js/thaqalayn.js
+index 6d56c44..3de840c 100644
+--- a/assets/js/thaqalayn.js
++++ b/assets/js/thaqalayn.js
+@@ -29,5 +29,8 @@
+       const st = S.kv.get('thaqalaynImport');
+-      if (!force && st && st.stamp === j.stamp) return { n: st.n, nd: st.nd, cached: true };
++      if (!force && st && st.stamp === j.stamp && st.v === 2) return { n: st.n, nd: st.nd, cached: true };
+       const at = (j.source && j.source.fetchedAt) || new Date().toISOString(); const base = Date.parse(at) || Date.now();
+-      const items = j.items.filter(okItem); const duas = (Array.isArray(j.duas) ? j.duas : []).filter(okItem);
++      /* حارس: لا يدخل «الأدعية» إلا نص الصحيفة السجادية؛ أي بند آخر في j.duas (من ملف بُني بنسخة أقدم) يُعامَل روايةً */
++      const isSahifa = (it) => /صحيفة|sahifa/i.test(str(it.book) + ' ' + str(it.bookId));
++      const all = j.items.concat(Array.isArray(j.duas) ? j.duas : []).filter(okItem);
++      const items = all.filter((it) => !isSahifa(it)); const duas = all.filter(isSahifa);
+       const have = new Map((await S.db.all('entries')).filter((e) => /^nth_/.test(e.id)).map((e) => [e.id, e]));
+@@ -53,6 +56,6 @@
+       for (const [id, e] of have) if (!keep.has(id) && e.status === 'imported') await S.db.del('entries', id);
+-      for (const [id, d] of haveD) if (!keepD.has(id) && d.bundled) await S.db.del('duas', id);
++      for (const [id, d] of haveD) if ((!keepD.has(id) && d.bundled) || (d.bundled && !/صحيفة/.test(str(d.commonSource)))) await S.db.del('duas', id);
+       if (ents.length) await S.db.putMany('entries', ents);
+       if (ds.length) await S.db.putMany('duas', ds);
+-      const n = items.length, nd = duas.length; await S.kv.set('thaqalaynImport', { stamp: j.stamp, n, nd, at: Date.now() });
++      const n = items.length, nd = duas.length; await S.kv.set('thaqalaynImport', { stamp: j.stamp, v: 2, n, nd, at: Date.now() });
+       await S.audit('thaqalayn.import', String(j.stamp), n + ' narrations, ' + nd + ' duas');
+diff --git a/index.html b/index.html
+index b833ce7..4842b93 100644
+--- a/index.html
++++ b/index.html
+@@ -75,2 +75,3 @@
+ <script src="assets/js/quran-audio.js"></script>
++<script src="assets/js/mushaf.js"></script>
+ <script src="assets/js/duas.js"></script>
+diff --git a/scripts/fetch-thaqalayn.mjs b/scripts/fetch-thaqalayn.mjs
+index f47cf96..9d51916 100644
+--- a/scripts/fetch-thaqalayn.mjs
++++ b/scripts/fetch-thaqalayn.mjs
+@@ -45,3 +45,4 @@ const KNOWN = [
+ // كتب تُعامَل أدعيةً لا روايات (يُعرض كل بند في «الأدعية»)
+-const DUA_BOOK = /sahifa|sahifah|صحيفة|munajat|مناجاة|ziyarat|زيارات|dua(?!f)|دعاء|mafatih|مفاتيح/;
++// لا يُعدّ «دعاءً» إلا نص الصحيفة السجادية نفسها. كتب مثل «كامل الزيارات» و«الكافي» (كتاب الدعاء) أحاديث وروايات، ومكانها موسوعة الروايات لا فهرس الأدعية.
++const DUA_BOOK = /sahifa|sahifah|صحيفة/;
+ // كتب رجال وتضعيف ليست أدعية ولا روايات تُعرض (مثل «كتاب الضعفاء»): تُستبعد كلياً
+diff --git a/service-worker.js b/service-worker.js
+index 02ffa36..930b19d 100644
+--- a/service-worker.js
++++ b/service-worker.js
+@@ -10,3 +10,3 @@
+ /*__BEGIN_GENERATED__*/
+-const VERSION = '5dcfc35ae8';
++const VERSION = 'aa08a60ba6';
+ const PRECACHE = [
+@@ -53,2 +53,3 @@ const PRECACHE = [
+   './assets/js/library.js',
++  './assets/js/mushaf.js',
+   './assets/js/native-notify.js',
