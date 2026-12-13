@@ -39,11 +39,22 @@
     if (add.length) await S.db.putMany('duas', add);
     await dropLegacyAdmin();
     await dropTestDua();
+    await dropMisfiledDuas();
   }
   /* نسخ سابقة كانت تضمّ عنصراً لاختبار واجهة القراءة (ليس دعاءً)؛ يُحذف من الأجهزة التي ثُبّتت عليها */
   async function dropTestDua() {
     if (S.kv.get('mig.testdua')) return;
     try { await S.db.del('duas', 'demo_reader_test'); await S.kv.set('mig.testdua', 1); } catch (e) { S.log('warn', 'dropTestDua: ' + e.message); }
+  }
+  /* نسخ سابقة استوردت أحاديث (كامل الزيارات وغيره) داخل «الأدعية» بالخطأ؛ تُحذف مرة واحدة، وتعود في «الروايات» عند إعادة الاستيراد */
+  async function dropMisfiledDuas() {
+    if (S.kv.get('mig.misfiledDuas')) return;
+    try {
+      const bad = (await S.db.all('duas')).filter((d) => /^nth_/.test(d.id) && d.bundled && !/صحيفة/.test(String(d.commonSource || '')));
+      for (const d of bad) await S.db.del('duas', d.id);
+      if (bad.length && S.kv.get('thaqalaynImport') !== undefined) await S.kv.del('thaqalaynImport');
+      await S.kv.set('mig.misfiledDuas', { at: Date.now(), n: bad.length });
+    } catch (e) { S.log('warn', 'dropMisfiledDuas: ' + e.message); }
   }
   /* نسخ أقدم من سِراج كانت تحوي حسابات إدارة تجريبية وجلسة دخول وإعدادات مالك: تُمحى نهائياً عند أول تشغيل بعد التحويل إلى «مستخدم فقط». */
   async function dropLegacyAdmin() {
@@ -109,7 +120,7 @@
       ['prayer', 'calendar', 'daily', 'worship', 'nativeNotify', 'packs'].forEach((m) => { try { if (S[m] && S[m].init) S[m].init(); } catch (e) { S.log('error', 'init ' + m + ': ' + e.message, e.stack); } });
       registerSW(); installBackButton();
       if (S.thaqalayn && S.thaqalayn.init) S.thaqalayn.init();
-      S.db.persist();
+      S.db.persist(); setTimeout(() => { if (S.trimAudio) S.trimAudio(); }, 8000);
       await S.router.start();
       if (!ok) S.toast('تعذّر استخدام التخزين الدائم — البيانات ستُفقد عند الإغلاق', 'err');
       S.updateBell();
