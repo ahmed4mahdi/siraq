@@ -198,6 +198,14 @@
   /* ---------- حالة التخزين للعرض ---------- */
   S.storageInfo = async function () {
     const est = await DB.estimate();
-    return { idb: DB.ok, mem: DB.mem, persisted: DB.persisted, usage: est && est.usage, quota: est && est.quota, error: DB.error };
+    let audio = 0; try { audio = (await S.db.all('audio')).reduce((n, r) => n + (r.size || 0), 0); } catch (e) { /* */ }
+    return { idb: DB.ok, mem: DB.mem, persisted: DB.persisted, native: !!S.isNative, audio, usage: est && est.usage, quota: est && est.quota, error: DB.error };
+  };
+  /* يُبقي التلاوات المنزَّلة تحت 300 م.ب بحذف الأقدم أولاً، فلا يحتاج المستخدم إلى إدارة المساحة */
+  S.trimAudio = async function (cap) {
+    cap = cap || 300 * 1048576; try {
+      const rows = (await S.db.all('audio')).sort((a, b) => (a.ts || 0) - (b.ts || 0)); let tot = rows.reduce((n, r) => n + (r.size || 0), 0);
+      for (const r of rows) { if (tot <= cap * 0.85) break; await S.db.del('audio', r.id); tot -= r.size || 0; }
+    } catch (e) { /* */ }
   };
 })();
