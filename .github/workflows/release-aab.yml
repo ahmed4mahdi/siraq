@@ -1,8 +1,6 @@
 name: Build Play Release (AAB)
 
-# يبني حزمة AAB موقّعة جاهزة للرفع إلى Google Play (الاختبار الداخلي أو المغلق أو الإنتاج).
-# يُشغَّل يدوياً فقط: Actions ← Build Play Release (AAB) ← Run workflow.
-# يحتاج أربعة أسرار (انظر docs/PLAY_RELEASE.md): SIRAJ_KS_B64 وSIRAJ_KS_PASS (مفتاح الرفع) — يُنشئهما workflow «Create Play upload key».
+# التوقيع: إن وُجد السرّان SIRAJ_KS_B64 وSIRAJ_KS_PASS يُستعملان، وإلا يُنشأ مفتاح رفع جديد تلقائياً ويُرفع كـ Artifact باسم SIRAJ-upload-key.
 on:
   workflow_dispatch:
     inputs:
@@ -23,16 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: التحقق من وجود مفتاح الرفع
-        env:
-          KS: ${{ secrets.SIRAJ_KS_B64 }}
-          PW: ${{ secrets.SIRAJ_KS_PASS }}
-        run: |
-          if [ -z "$KS" ] || [ -z "$PW" ]; then
-            echo "::error title=مفتاح الرفع غير موجود::شغّل workflow «Create Play upload key» أولاً ثم أضف السرّين SIRAJ_KS_B64 وSIRAJ_KS_PASS (docs/PLAY_RELEASE.md)."
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -49,30 +37,30 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
 
-      - name: تثبيت اعتماديات Capacitor
+      - name: Install deps
         run: npm install --no-audit --no-fund
 
-      - name: تجهيز ملفات الويب (www)
+      - name: Prepare www
         run: node scripts/prepare-www.mjs
 
-      - name: تضمين نص المصحف (إلزامي في الإصدار)
+      - name: Embed Quran text (required)
         run: |
           node scripts/fetch-quran.mjs
-          test -s www/assets/data/quran-uthmani.json || { echo "::error title=نص المصحف::لم يُضمَّن نص المصحف (تعذّر الاتصال بـ AlQuran.cloud). أعد التشغيل بعد قليل."; exit 1; }
+          test -s www/assets/data/quran-uthmani.json || { echo "::error title=Quran::Quran text not embedded (AlQuran.cloud unreachable). Re-run later."; exit 1; }
           ls -l www/assets/data/quran-uthmani.json
 
-      - name: تضمين أحاديث Thaqalayn (اختياري)
+      - name: Embed Thaqalayn (optional)
         continue-on-error: true
         run: node scripts/fetch-thaqalayn.mjs
 
-      - name: تضمين أقضية ونواحي العراق (اختياري)
+      - name: Embed Iraq places (optional)
         continue-on-error: true
         run: node scripts/fetch-iraq-places.mjs
 
-      - name: إنشاء مشروع أندرويد
+      - name: Add Android project
         run: npx cap add android
 
-      - name: تخصيص (صلاحيات، أيقونة، targetSdk 36، رقم الإصدار)
+      - name: Customize (permissions, icon, targetSdk 36, version)
         env:
           SIRAJ_TTS: "1"
           SIRAJ_ADHAN: "1"
@@ -82,38 +70,54 @@ jobs:
           SIRAJ_VERSION_NAME: ${{ inputs.version_name }}
         run: |
           python3 scripts/patch-android.py
-          echo "--- تحقق ---"
           grep -n -E "versionCode|versionName" android/app/build.gradle
           grep -n -E "targetSdkVersion|compileSdkVersion" android/variables.gradle
-          grep -q "versionCode ${{ github.run_number }}" android/app/build.gradle || { echo "::error::لم يُضبط versionCode"; exit 1; }
-          if grep -q "USE_EXACT_ALARM" android/app/src/main/AndroidManifest.xml; then echo "::error::USE_EXACT_ALARM ممنوع على تطبيق أذان في سياسة Play"; exit 1; fi
+          grep -q "versionCode ${{ github.run_number }}" android/app/build.gradle || { echo "::error::versionCode not set"; exit 1; }
+          if grep -q "USE_EXACT_ALARM" android/app/src/main/AndroidManifest.xml; then echo "::error::USE_EXACT_ALARM not allowed"; exit 1; fi
 
-      - name: مزامنة Capacitor
+      - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: بناء AAB (release)
+      - name: Build AAB (release)
         working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew bundleRelease --no-daemon --stacktrace
 
-      - name: توقيع AAB بمفتاح الرفع
+      - name: Sign AAB (creates key if missing)
         env:
           SIRAJ_KS_B64: ${{ secrets.SIRAJ_KS_B64 }}
           SIRAJ_KS_PASS: ${{ secrets.SIRAJ_KS_PASS }}
         run: |
+          set -e
           AAB="$(find android/app/build/outputs/bundle/release -name '*.aab' | head -1)"
           echo "AAB: $AAB"
-          mkdir -p dist
-          echo "$SIRAJ_KS_B64" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          mkdir -p dist keyout
+          KS="$RUNNER_TEMP/upload.keystore"
+          if [ -n "$SIRAJ_KS_B64" ] && [ -n "$SIRAJ_KS_PASS" ]; then
+            echo "$SIRAJ_KS_B64" | base64 -d > "$KS"; PASS="$SIRAJ_KS_PASS"
+          else
+            echo "::warning title=New key::No signing secrets; a new upload key was created. Save it from artifact SIRAJ-upload-key."
+            PASS="$(openssl rand -hex 16)"; echo "::add-mask::$PASS"
+            keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias siraj-release -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=Siraj, OU=Siraj, O=Siraj, C=IQ"
+            cp "$KS" keyout/upload.keystore; echo "$PASS" > keyout/PASSWORD.txt; base64 -w0 "$KS" > keyout/keystore.base64.txt
+          fi
           cp "$AAB" dist/SIRAJ.aab
-          jarsigner -keystore "$RUNNER_TEMP/upload.keystore" -storepass "$SIRAJ_KS_PASS" -keypass "$SIRAJ_KS_PASS" \
-            -sigalg SHA256withRSA -digestalg SHA-256 dist/SIRAJ.aab siraj-release
+          jarsigner -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -sigalg SHA256withRSA -digestalg SHA-256 dist/SIRAJ.aab siraj-release
           jarsigner -verify dist/SIRAJ.aab | tail -2
-          rm -f "$RUNNER_TEMP/upload.keystore"
+          rm -f "$KS"
           ls -l dist/SIRAJ.aab
 
-      - name: رفع تقارير الفشل
+      - name: Upload new upload key (if created)
+        if: ${{ hashFiles('keyout/PASSWORD.txt') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIRAJ-upload-key
+          path: keyout
+          retention-days: 30
+
+      - name: Upload failure reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -124,7 +128,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: رفع AAB (Artifact خاص بمن لهم صلاحية المستودع)
+      - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
           name: SIRAJ-aab
