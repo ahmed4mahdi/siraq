@@ -213,11 +213,13 @@ def adhan_alarm():
         return
     dest = os.path.dirname(main[0])
     pkg = re.search(r"^package\s+([\w.]+);", open(main[0], encoding="utf-8").read(), re.M)
-    if not pkg or pkg.group(1) != "com.siraj.app":
-        warn("حزمة التطبيق غير متوقعة (%s) — لم يُضف منبّه الأذان" % (pkg.group(1) if pkg else "؟"))
+    if not pkg:
+        warn("تعذّر قراءة حزمة التطبيق من MainActivity — لم يُضف منبّه الأذان")
         return
+    real = pkg.group(1)  # الحزمة الفعلية (appId في capacitor.config.json) — ملفات المصدر تُكتب بحزمة com.siraj.app وتُعاد كتابتها هنا
     for f in sorted(glob.glob(os.path.join(src, "*.java"))):
-        shutil.copyfile(f, os.path.join(dest, os.path.basename(f)))
+        t = open(f, encoding="utf-8").read().replace("com.siraj.app", real)
+        open(os.path.join(dest, os.path.basename(f)), "w", encoding="utf-8").write(t)
     s = open(MANIFEST, encoding="utf-8").read()
     if "AdhanService" not in s:
         block = (
